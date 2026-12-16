@@ -1,68 +1,64 @@
 # GGPS Statistics & Production System
 
-Standalone dashboard and management application for tracking Ground Granulated Blast-furnace Slag (GGBS) quantities, financial income/expenses, customer distribution (OEM, AVS, Others), and profit/loss metrics.
+Dashboard and management app for tracking Ground Granulated Blast-furnace Slag (GGBS) quantities per customer, income/expense, and profit/loss.
 
 ## Tech Stack
-- **Frontend**: React 18, Vite
-- **Styling**: Tailwind CSS 3 (compiled at build time)
-- **Backend / DB**: Supabase (Authentication, PostgreSQL Database, Realtime Subscriptions)
+- **Frontend**: React 18, Vite, Tailwind CSS 3 (compiled at build time)
+- **Backend**: Cloudflare Worker ([worker/index.js](worker/index.js)) serving `/api/*` and the built site
+- **Database**: Cloudflare D1 (SQLite), schema in [db/schema.sql](db/schema.sql)
+- **Auth**: email + password (PBKDF2), HttpOnly session cookie, 30 days; 5 failed logins locks an email for 15 minutes
 
-## Quick Start
+Roles are enforced in the Worker: **Master Admins** can add/edit/delete everything; **Admins** get a read-only dashboard.
 
-1. Install dependencies:
-   ```bash
-   npm install
-   ```
-
-2. Start the local development server:
-   ```bash
-   npm run dev
-   ```
-
-3. Build for production:
-   ```bash
-   npm run build
-   ```
-
-## Backend setup
-1. Create a Supabase project and run [supabase/schema.sql](supabase/schema.sql) in the SQL editor (tables, RLS, realtime).
-2. Create users under Auth > Users; promote one to `master` using the snippet at the bottom of the schema file.
-   Master Admins can add/edit/delete entries; Admins get a read-only dashboard. This is enforced by RLS, not just the UI.
+## Local development
+```bash
+npm install
+npm run db:init                                   # create tables in local D1
+npm run user:create -- you@company.com master     # prompts for a password (min 10 chars)
+npm run dev:api                                   # Worker + local D1 on :8787 (terminal 1)
+npm run dev                                       # Vite on :3000, proxies /api (terminal 2)
+```
 
 ## Deploying to mtpl.oneuptech.co
-It is a static site: `npm run build` outputs `dist/`. Set `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY` in the host's build environment (they are baked in at build time), publish `dist/`, and point a CNAME for `ggps` at the host.
-In Supabase, set Auth > URL Configuration > Site URL to `https://mtpl.oneuptech.co`.
+```bash
+npx wrangler login
+npx wrangler d1 create ggps          # paste the printed database_id into wrangler.jsonc
+npm run db:init:remote               # create tables + default customers/options
+npm run user:create -- you@company.com master --remote
+npm run deploy                       # builds, then deploys the Worker + static files
+```
+The route/custom domain is set in [wrangler.jsonc](wrangler.jsonc). Add more users any time with `user:create` (re-running it for an email resets that password and signs them out).
 
-## Configuration
+> Cloudflare Workers **Free** has a 10 ms CPU limit per request. PBKDF2 sign-in can exceed it on Free; if sign-in fails with error 1102, use the Paid plan. Only sign-in is affected, other requests are cheap.
 
-Environment variables can be customized in `.env`:
-- `VITE_SUPABASE_URL`: Supabase project URL
-- `VITE_SUPABASE_ANON_KEY`: Supabase anon/public API key
+## Moving data from Supabase
+1. In the Supabase SQL editor, run [scripts/export-from-supabase.sql](scripts/export-from-supabase.sql). Copy the single result cell into `db/import.sql`.
+2. `npm run db:init:remote`, then `npx wrangler d1 execute ggps --remote --file=db/import.sql` (it replaces the default customers/options with yours, keeping ids).
+3. Recreate each user listed at the top of the export with `npm run user:create -- <email> <role> --remote`. Passwords can't be copied across.
+4. Sign in and check the dashboard totals against the old site **before** deleting the Supabase project.
+
+## Tabs
+- **Dashboard** (everyone): month / financial-year / date-range views, KPI hero, per-customer and finance charts.
+- **GGBS Summary** (Master): one quantity entry per month, per customer. Income and expense are read-only here and come from the ledger. Edit History is written by the Worker in the same transaction as each change.
+- **Income / Expense** (Master): ledger with filters, All Entries / Monthly views.
+- **Master** (Master): customers (name, colour, remove/restore) and the Expense / Income / Product dropdown options.
+
+Data refreshes every 20 seconds and whenever the browser tab is shown again (D1 has no realtime push).
 
 ## Project Structure
 ```
 GGPS/
-├── index.html                   # HTML entry point
-├── package.json                 # Dependencies & scripts
-├── vite.config.js               # Vite configuration
-├── .env                         # Supabase credentials
-├── .env.example                 # Example env template
-├── ggbs-statistics (1).html     # Original standalone prototype backup
+├── index.html, vite.config.js, tailwind.config.js
+├── wrangler.jsonc               # Worker, static assets, D1 binding, route
+├── db/schema.sql                # D1 tables (safe to re-run)
+├── worker/index.js              # API: auth, validation, role checks, audit log
+├── scripts/
+│   ├── create-user.mjs          # Add a user / reset a password
+│   └── export-from-supabase.sql # One-off data export from Supabase
+├── public/                      # Logo, favicon, _headers (security headers)
 └── src/
-    ├── main.jsx                 # React root mount
-    ├── App.jsx                  # Main application state & Supabase data sync
-    ├── index.css                # Global layout & safe-area styles
-    ├── lib/
-    │   └── supabase.js          # Supabase client initialization
-    ├── utils/
-    │   ├── formatters.js        # Currency, numbers & totals helpers
-    │   └── dateUtils.js         # FY calculations, months & range helpers
-    └── components/
-        ├── Common.jsx           # Cards, Panels, Arrows, Legends, PL badges
-        ├── Chart.jsx            # Dynamic SVG bar charts
-        ├── MonthSel.jsx         # Month & Year selector
-        ├── FormFields.jsx       # Quantity & finance inputs + validation
-        ├── Dashboard.jsx        # Analytics, KPI cards & charts
-        ├── QtyTab.jsx           # Data entry & management tab (Master Admin)
-        └── Login.jsx            # Supabase authentication screen
+    ├── main.jsx, App.jsx        # Shell, data loading/polling, API calls
+    ├── lib/api.js               # fetch wrapper
+    ├── utils/                   # formatters, date helpers, monthly aggregation
+    └── components/              # Dashboard, QtyTab, IETab/IEForm, MasterTab, Login, Chart, ...
 ```

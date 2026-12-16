@@ -1,7 +1,7 @@
 import React from 'react';
 import { MN, YEARS, CY, CM } from '../utils/dateUtils';
 
-export const inCls = "mt-1 w-full border-2 border-slate-900 px-3 py-2 font-semibold bg-white focus:outline-none focus:ring-4 focus:ring-blue-300";
+export const inCls = "mt-1 w-full border border-slate-300 rounded-lg px-3 py-2 font-semibold bg-white focus:outline-none focus:ring-4 focus:ring-red-200";
 
 export function MonthSel({ value, onChange }) {
   const [y, m] = (value || `${CY}-${String(CM).padStart(2, '0')}`).split('-').map(Number);

@@ -1,6 +1,18 @@
 {
-  "name": "ggps",
+  "name": "mtpl",
+  "main": "worker/index.js",
   "compatibility_date": "2026-10-01",
-  "assets": { "directory": "./dist" },
+  "assets": {
+    "directory": "./dist",
+    "binding": "ASSETS",
+    "run_worker_first": ["/api/*"]
+  },
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "ggps",
+      "database_id": "f4b672ee-7950-4d6a-83b9-869c7145800b"
+    }
+  ],
   "routes": [{ "pattern": "mtpl.oneuptech.co", "custom_domain": true }]
 }
