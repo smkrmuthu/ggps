@@ -41,7 +41,7 @@ Run the migration once, **before** deploying the new code (it is safe to re-run)
 npm run db:migrate:flyash:remote     # production D1
 npm run db:migrate:flyash            # local D1
 ```
-It adds the `flyash_entries` and `settings` tables, lets the options table hold the two Flyash lists (keeping every existing option and its id), and adds the default Flyash descriptions. Fresh databases created from `db/schema.sql` already include all of this. Add more users any time with `user:create` (role `master`, `admin` or `flyash`) (re-running it for an email resets that password and signs them out).
+It adds the `flyash_entries` and `settings` tables, lets the options table hold the two Flyash lists (keeping every existing option and its id), and adds the default Flyash descriptions. Fresh databases created from `db/schema.sql` already include all of this. Add more users any time in **Master → User accounts** (Add user, Change role, Change password), or with `user:create` (role `master`, `admin` or `flyash`) (re-running it for an email resets that password and signs them out).
 
 > Cloudflare Workers **Free** has a 10 ms CPU limit per request. PBKDF2 sign-in can exceed it on Free; if sign-in fails with error 1102, use the Paid plan. Only sign-in is affected, other requests are cheap.
 
@@ -57,7 +57,7 @@ It adds the `flyash_entries` and `settings` tables, lets the options table hold 
 - **Income / Expense** (Master): ledger with filters, All Entries / Monthly views.
 - **Flyash Cash Summary** (Master): month-by-month cash position from the Flyash opening balance: opening balance, income (billed), expense, pending, closing balance (COB) and profit/loss. Entries dated before the opening balance date are left out.
 - **Flyash Income / Expense** (Master): dated ledger with optional quantity. Income can be fully or partially received; pending amounts are collected as installments (date, amount, remarks). Filters, All Entries / Monthly views, and Export to Excel of the filtered rows.
-- **Master** (Master): user passwords, customers (name, colour, remove/restore), the Flyash opening balance, GGBS dropdowns (Expense / Income / Product) and Flyash dropdowns (Income / Expense).
+- **Master** (Master): user accounts (add, change role, change password; you can't change your own role, and there is always at least one Master Admin), customers (name, colour, remove/restore), the Flyash opening balance, GGBS dropdowns (Expense / Income / Product) and Flyash dropdowns (Income / Expense).
 
 Data refreshes every 20 seconds and whenever the browser tab is shown again (D1 has no realtime push).
 
