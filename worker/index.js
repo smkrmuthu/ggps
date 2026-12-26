@@ -296,7 +296,7 @@ const flyashOut = (f, s) => ({
 // Master = everything.
 route('GET', '/api/data', async (request, env) => {
   const u = await requireUser(request, env);
-  const empty = { customers: [], entries: [], ie: [], options: [], log: [], flyash: [], flyashOpening: null };
+  const empty = { role: u.role, customers: [], entries: [], ie: [], options: [], log: [], flyash: [], flyashOpening: null };
 
   if (u.role === 'flyash') {
     const [o, f, s] = await env.DB.batch([
@@ -549,8 +549,49 @@ route('DELETE', '/api/options/:id', async (request, env, id) => {
 
 route('GET', '/api/users', async (request, env) => {
   await requireMaster(request, env);
-  const { results } = await env.DB.prepare('SELECT id, email, role FROM users ORDER BY role DESC, email').all();
+  const { results } = await env.DB.prepare(
+    "SELECT id, email, role FROM users ORDER BY CASE role WHEN 'master' THEN 0 WHEN 'admin' THEN 1 ELSE 2 END, email"
+  ).all();
   return json(results);
+});
+
+const ROLES = ['master', 'admin', 'flyash'];
+const EMAIL = /^[^@\s]+@[^@\s]+\.[^@\s]+$/;
+
+route('POST', '/api/users', async (request, env) => {
+  await requireMaster(request, env);
+  const b = await body(request);
+  const email = text(b.email, 'Email', 254).toLowerCase();
+  if (!EMAIL.test(email)) throw bad('Enter a valid email address.');
+  if (!ROLES.includes(b.role)) throw bad('Choose a role.');
+  const password = typeof b.password === 'string' ? b.password : '';
+  if (password.length < 10) throw bad('Password must be at least 10 characters.');
+  if (password.length > 256) throw bad('Password is too long.');
+  await batch(
+    env,
+    [env.DB.prepare('INSERT INTO users (email, password_hash, role) VALUES (?, ?, ?)').bind(email, await hashPassword(password), b.role)],
+    'A user with that email already exists.'
+  );
+  return json({ ok: true });
+});
+
+// The role is read on every request, so a change applies at once without signing the user out.
+route('PUT', '/api/users/:id/role', async (request, env, id) => {
+  const me = await requireMaster(request, env);
+  const b = await body(request);
+  if (!ROLES.includes(b.role)) throw bad('Choose a role.');
+  if (id === me.id) throw bad("You can't change your own role. Ask another Master Admin.");
+  const target = await env.DB.prepare('SELECT role FROM users WHERE id = ?').bind(id).first();
+  if (!target) throw new HttpError(404, 'User not found.');
+  // Only one statement, and the guard is inside it, so two simultaneous demotions can't remove every Master.
+  const res = await env.DB.prepare(
+    `UPDATE users SET role = ? WHERE id = ?
+       AND (? = 'master' OR role != 'master' OR (SELECT COUNT(*) FROM users WHERE role = 'master') > 1)`
+  )
+    .bind(b.role, id, b.role)
+    .run();
+  if (!res.meta.changes) throw bad('At least one Master Admin is needed.');
+  return json({ ok: true });
 });
 
 // Changing someone else's password signs them out. Changing your own needs the current password

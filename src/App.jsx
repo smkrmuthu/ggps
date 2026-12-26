@@ -120,6 +120,8 @@ export default function App() {
       return;
     }
     const d = r.data;
+    // a Master may have changed this user's role: switch pages without making them sign in again
+    if (d.role) setUser((u) => (u && u.role !== d.role ? { ...u, role: d.role } : u));
     setCusts(d.customers);
     setEntries(d.entries.map(fromEntry));
     setIe(d.ie.map(fromIe));
@@ -188,6 +190,8 @@ export default function App() {
     setFlyashOpening: (amount, date) => run(call('PUT', '/api/settings/flyash-opening', { amount, date })),
 
     listUsers: () => call('GET', '/api/users'),
+    addUser: (email, role, password) => run(call('POST', '/api/users', { email, role, password })),
+    setRole: (id, role) => run(call('PUT', `/api/users/${id}/role`, { role })),
     setPassword: (id, password, current) =>
       run(call('PUT', `/api/users/${id}/password`, { password, current }))
   };
