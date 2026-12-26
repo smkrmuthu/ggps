@@ -46,7 +46,7 @@ export function Chart({ labels, series, sel, extra, money, f }) {
                   y={top - 8}
                   width={gw}
                   height={base - top + 40}
-                  fill="#1E3A8A"
+                  fill="#151d2b"
                   opacity="0.07"
                 />
               )}

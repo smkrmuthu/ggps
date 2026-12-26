@@ -1,12 +1,12 @@
 import React, { useState } from 'react';
 import { Chart } from './Chart';
 import { Panel, Legend, Empty, Arrows, Card, PL, Val } from './Common';
-import { r2, fmt, inr, total, has, qk, mL } from '../utils/formatters';
-import { mlabel, fyOf, CUR, CFY, FYS, fyR, MN, YEARS } from '../utils/dateUtils';
+import { r2, fmt, total, has, qk, mL } from '../utils/formatters';
+import { mlabel, CFY, FYS, fyR, MN, YEARS } from '../utils/dateUtils';
 
 const WIN = 6;
 
-export function Dashboard({ months: all = [] }) {
+export function Dashboard({ months: all = [], custs = [] }) {
   const [mode, setMode] = useState('month');
   const [selYm, setSel] = useState(null);
   const [fySel, setFySel] = useState('');
@@ -118,7 +118,9 @@ export function Dashboard({ months: all = [] }) {
     );
   };
 
-  const sc = "px-3 py-2 bg-white text-slate-900 font-bold border-2 border-white focus:outline-none";
+  const sc =
+    'px-3 py-2 bg-white border border-slate-300 rounded-lg font-medium text-slate-900 min-w-[7rem]';
+  const lbl = 'text-sm text-slate-600 mb-1';
   const fromOk = Boolean(rfm && rfy);
   const toOk = Boolean(rtm && rty);
 
@@ -153,42 +155,72 @@ export function Dashboard({ months: all = [] }) {
   ];
 
   const bar = (
-    <div className="flex flex-wrap items-center gap-x-6 gap-y-3 bg-slate-900 text-white p-3 border-2 border-slate-900">
-      <div className="flex flex-wrap items-center gap-3 w-full">
-        <span className="font-black text-sm uppercase tracking-wide">Select Month</span>
-        <select
-          value={isM ? curYm.slice(5) : ''}
-          onChange={(e) => onMon(e.target.value)}
-          className={sc}
-        >
-          <option value="">Select</option>
-          {mopts.map((v) => (
-            <option key={v} value={v}>
-              {MN[+v - 1]}
-            </option>
-          ))}
-        </select>
-        <select
-          value={isM ? curYm.slice(0, 4) : ''}
-          onChange={(e) => onYr(e.target.value)}
-          className={sc}
-        >
-          <option value="">Select</option>
-          {yrs.map((y) => (
-            <option key={y} value={y}>
-              {y}
-            </option>
-          ))}
-        </select>
-        <span className="text-[11px] text-blue-200 font-semibold">
-          Only months with data are listed
-        </span>
-        <span className="ml-auto flex gap-2">
+    <div className="bg-white border border-slate-200 rounded-xl p-4 shadow-sm">
+      <div className="flex flex-wrap items-end gap-x-5 gap-y-4">
+        <div>
+          <div className={lbl}>Month</div>
+          <select value={isM ? curYm.slice(5) : ''} onChange={(e) => onMon(e.target.value)} className={sc}>
+            <option value="">Select</option>
+            {mopts.map((v) => (
+              <option key={v} value={v}>
+                {MN[+v - 1]}
+              </option>
+            ))}
+          </select>
+        </div>
+        <div>
+          <div className={lbl}>Year</div>
+          <select value={isM ? curYm.slice(0, 4) : ''} onChange={(e) => onYr(e.target.value)} className={sc}>
+            <option value="">Select</option>
+            {yrs.map((y) => (
+              <option key={y} value={y}>
+                {y}
+              </option>
+            ))}
+          </select>
+        </div>
+        <span className="hidden lg:block w-px h-10 bg-slate-200" />
+        <div>
+          <div className={lbl}>Financial Year</div>
+          <select className={sc} value={mode === 'fy' ? fySel : ''} onChange={(e) => pickFy(e.target.value)}>
+            <option value="">Select</option>
+            {[...FYS].reverse().map((x) => (
+              <option key={x} value={x}>
+                {x}
+                {x === CFY ? ' (Current)' : ''}
+              </option>
+            ))}
+          </select>
+        </div>
+        {rp.map((r) => (
+          <div key={r[0]}>
+            <div className={lbl}>{r[0]}</div>
+            <div className="flex gap-2">
+              <select className={sc} value={r[1]} onChange={(e) => r[2](e.target.value)}>
+                <option value="">Select</option>
+                {r[5].map((o) => (
+                  <option key={o[0]} value={o[0]}>
+                    {o[1]}
+                  </option>
+                ))}
+              </select>
+              <select className={sc} value={r[3]} onChange={(e) => r[4](e.target.value)}>
+                <option value="">Select</option>
+                {r[6].map((v) => (
+                  <option key={v} value={String(v)}>
+                    {v}
+                  </option>
+                ))}
+              </select>
+            </div>
+          </div>
+        ))}
+        <div className="flex items-center gap-4 ml-auto pb-2">
           <button
             type="button"
             onClick={goLife}
-            className={`px-4 py-2 border-2 border-white font-black text-sm ${
-              mode === 'life' ? 'bg-white text-slate-900' : 'hover:bg-blue-900 text-white'
+            className={`font-semibold cursor-pointer ${
+              mode === 'life' ? 'text-slate-900 underline' : 'text-[#c81f14] hover:underline'
             }`}
           >
             Lifetime
@@ -196,58 +228,11 @@ export function Dashboard({ months: all = [] }) {
           <button
             type="button"
             onClick={goReset}
-            className="px-3 py-2 border-2 border-white font-bold text-sm hover:bg-blue-900 text-white"
+            className="font-semibold text-[#c81f14] hover:underline cursor-pointer"
           >
-            ↺ Reset
+            Back to latest month
           </button>
-        </span>
-      </div>
-
-      <div className="w-full flex flex-wrap items-center gap-x-6 gap-y-3 border-t-2 border-blue-800 pt-4">
-        <span className="font-black text-sm uppercase tracking-wide">Financial Year</span>
-        <select
-          className={sc}
-          value={mode === 'fy' ? fySel : ''}
-          onChange={(e) => pickFy(e.target.value)}
-        >
-          <option value="">Select</option>
-          {[...FYS].reverse().map((x) => (
-            <option key={x} value={x}>
-              {x}
-              {x === CFY ? ' (Current)' : ''}
-            </option>
-          ))}
-        </select>
-        <span className="hidden sm:block w-0.5 h-8 bg-blue-700" />
-        {rp.map((r) => (
-          <div key={r[0]} className="flex items-center gap-2">
-            <span className="font-black text-sm uppercase">{r[0]}</span>
-            <select
-              className={sc}
-              value={r[1]}
-              onChange={(e) => r[2](e.target.value)}
-            >
-              <option value="">Select</option>
-              {r[5].map((o) => (
-                <option key={o[0]} value={o[0]}>
-                  {o[1]}
-                </option>
-              ))}
-            </select>
-            <select
-              className={sc}
-              value={r[3]}
-              onChange={(e) => r[4](e.target.value)}
-            >
-              <option value="">Select</option>
-              {r[6].map((v) => (
-                <option key={v} value={String(v)}>
-                  {v}
-                </option>
-              ))}
-            </select>
-          </div>
-        ))}
+        </div>
       </div>
     </div>
   );
@@ -262,16 +247,25 @@ export function Dashboard({ months: all = [] }) {
   }
 
   const cm = mode === 'fy' || mode === 'range' ? scope : all;
+  const dc = custs.filter((c) => !c.deleted || all.some((x) => x.q && x.q[c.id] !== undefined));
+  const dcv = dc.filter((c) => cm.some((x) => ((x.q || {})[c.id] || 0) !== 0));
   const fin = cm.filter((x) => has(x.inc) && has(x.exp));
   const sum = (l, k) => r2(l.reduce((a, x) => a + (x[k] || 0), 0));
   const sfin = scope.filter((x) => has(x.inc) && has(x.exp));
+  const sumQ = (l) => {
+    const o = {};
+    l.forEach((x) =>
+      Object.keys(x.q || {}).forEach((k) => {
+        o[k] = r2((o[k] || 0) + x.q[k]);
+      })
+    );
+    return o;
+  };
 
   const m = isM
     ? all[idx]
     : {
-        oem: sum(scope, 'oem'),
-        avg: sum(scope, 'avg'),
-        oth: sum(scope, 'oth'),
+        q: sumQ(scope),
         inc: scope.some((x) => has(x.inc)) ? sum(scope, 'inc') : null,
         exp: scope.some((x) => has(x.exp)) ? sum(scope, 'exp') : null,
         pinc: sfin.length ? sum(sfin, 'inc') : null,
@@ -303,37 +297,49 @@ export function Dashboard({ months: all = [] }) {
   const lab = (l) => l.map((x) => ({ ym: x.ym, text: mlabel(x.ym) }));
   const sel = isM ? m.ym : null;
 
+  const kp = [
+    ['Income', <Val key="i" v={m.inc} money c="text-green-400" />],
+    ['Expense', <Val key="e" v={m.exp} money c="text-red-400" />],
+    [isM ? 'Profit / Loss' : 'Profit / Loss · months with both', <PL key="p" dark inc={pinc} exp={pexp} />]
+  ];
+
   return (
     <div className="space-y-5">
       {bar}
 
-      <Card l={t.l} dark>
-        {t.v}
-        {!isM && scope.length > 1 && (
-          <span className="ml-3 text-xs font-semibold text-blue-200">
-            {scope.length} month{scope.length > 1 ? 's' : ''}
-          </span>
-        )}
-      </Card>
+      <section className="bg-[#151d2b] text-white rounded-2xl border-l-8 border-[#ee2a1e] overflow-hidden shadow-sm">
+        <div className="p-6 sm:p-8">
+          <div className="flex items-center gap-3 text-xs font-bold tracking-widest text-slate-300 uppercase">
+            <span className="w-6 h-1 bg-[#ee2a1e]" />
+            {t.l} · {t.v}
+          </div>
+          <h1 className="text-4xl sm:text-5xl font-black mt-3">Dashboard</h1>
+          <p className="mt-2 text-slate-300">
+            Total quantity {fmt(total(m))} MT ·{' '}
+            {isM ? 'single month view' : `${scope.length} month${scope.length > 1 ? 's' : ''} in view`}.
+          </p>
+        </div>
+        <div className="grid grid-cols-1 sm:grid-cols-3 border-t border-dashed border-slate-600">
+          {kp.map((k, i) => (
+            <div
+              key={k[0]}
+              className={`p-5 sm:p-6 ${i < 2 ? 'sm:border-r border-dashed border-slate-600' : ''}`}
+            >
+              <div className="text-xs font-bold tracking-widest text-slate-400 uppercase">{k[0]}</div>
+              <div className="text-3xl font-black mt-2 break-words">{k[1]}</div>
+            </div>
+          ))}
+        </div>
+      </section>
 
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
-        <Card l="OEM Qty (MT)">{fmt(m.oem)}</Card>
-        <Card l="AVS Qty (MT)">{fmt(m.avg)}</Card>
-        <Card l="Others Qty (MT)">{fmt(m.oth)}</Card>
+        {dcv.map((c) => (
+          <Card key={c.id} l={`${c.name} Qty (MT)`}>
+            {fmt((m.q || {})[c.id] || 0)}
+          </Card>
+        ))}
         <Card l="Total Qty (MT)" dark>
           {fmt(total(m))}
-        </Card>
-      </div>
-
-      <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-        <Card l="Income">
-          <Val v={m.inc} money />
-        </Card>
-        <Card l="Expense">
-          <Val v={m.exp} money />
-        </Card>
-        <Card l={isM ? 'Profit / Loss' : 'Profit / Loss (months with both)'}>
-          <PL inc={pinc} exp={pexp} />
         </Card>
       </div>
 
@@ -345,7 +351,7 @@ export function Dashboard({ months: all = [] }) {
           f={qk}
           labels={lab(wA.items)}
           sel={sel}
-          series={[{ name: 'Total', color: '#1E3A8A', vals: wA.items.map(total) }]}
+          series={[{ name: 'Total', color: '#151d2b', vals: wA.items.map(total) }]}
         />
       </Panel>
 
@@ -353,22 +359,16 @@ export function Dashboard({ months: all = [] }) {
         title="Customer Wise Breakdown (MT, in k)"
         right={<Arrows start={wA.st} len={cm.length} onShift={(d) => setOffA(wA.st - wA.b + d)} />}
       >
-        <Legend
-          items={[
-            ['OEM', '#1E3A8A'],
-            ['AVS', '#3B82F6'],
-            ['Others', '#94A3B8']
-          ]}
-        />
+        <Legend items={dcv.map((c) => [c.name, c.color])} />
         <Chart
           f={qk}
           labels={lab(wA.items)}
           sel={sel}
-          series={[
-            { name: 'OEM', color: '#1E3A8A', vals: wA.items.map((x) => x.oem) },
-            { name: 'AVS', color: '#3B82F6', vals: wA.items.map((x) => x.avg) },
-            { name: 'Others', color: '#94A3B8', vals: wA.items.map((x) => x.oth) }
-          ]}
+          series={dcv.map((c) => ({
+            name: c.name,
+            color: c.color,
+            vals: wA.items.map((x) => (x.q || {})[c.id] || 0)
+          }))}
         />
       </Panel>
 
@@ -407,7 +407,7 @@ export function Dashboard({ months: all = [] }) {
             />
           </>
         ) : (
-          <Empty text="Income and expense not entered for any month yet. Add them in the GGBS Summary tab to see this chart." />
+          <Empty text="Income and expense not entered for any month yet. Add them in the Income / Expense tab to see this chart." />
         )}
       </Panel>
     </div>

@@ -16,4 +16,7 @@ export const qk = (v) => (Number(v || 0) / 1000).toFixed(2) + 'k';
 
 export const mL = (v) => (Number(v || 0) / 1e5).toFixed(2) + 'L';
 
-export const total = (m) => r2((m.oem || 0) + (m.avg || 0) + (m.oth || 0));
+// Quantities are keyed by customer id: m.q = { [customerId]: MT }
+export const total = (m) => r2(Object.values(m.q || {}).reduce((a, v) => a + (Number(v) || 0), 0));
+
+export const PAL = ['#151d2b', '#ee2a1e', '#94A3B8', '#2563eb', '#16a34a', '#d97706', '#7c3aed', '#0891b2', '#be185d', '#65a30d'];
