@@ -1,216 +1,300 @@
-import React, { useState, useMemo, useEffect } from 'react';
-import { sb } from './lib/supabase';
-import { r2, has } from './utils/formatters';
+import React, { useState, useMemo, useEffect, useCallback } from 'react';
+import { call } from './lib/api';
+import { r2 } from './utils/formatters';
+import { aggregate } from './utils/aggregate';
 import { Login } from './components/Login';
 import { Dashboard } from './components/Dashboard';
 import { QtyTab } from './components/QtyTab';
+import { IETab } from './components/IETab';
+import { MasterTab } from './components/MasterTab';
+import { FlyashIETab } from './components/FlyashIETab';
+import { FlyashSummary } from './components/FlyashSummary';
+import { fromFly, toFly } from './utils/flyash';
+import { Brand } from './components/Common';
+import { IC } from './components/Icons';
 
-const toRow = (e) => ({
-  ym: e.ym,
-  oem: e.oem,
-  avs: e.avg,
-  oth: e.oth,
-  inc: e.inc,
-  exp: e.exp
-});
+const TITLES = {
+  dash: 'Dashboard',
+  qty: 'GGBS Summary',
+  ie: 'Income / Expense',
+  flysum: 'Flyash Cash Summary',
+  flyie: 'Flyash Income / Expense',
+  master: 'Master'
+};
+// Pages each role can open; the first one is where they land after signing in.
+const ALL_TABS = [
+  ['dash', 'Dashboard', 'grid'],
+  ['qty', 'GGBS Summary', 'list'],
+  ['ie', 'Income / Expense', 'cash'],
+  ['flysum', 'Flyash Cash Summary', 'list'],
+  ['flyie', 'Flyash Income / Expense', 'cash'],
+  ['master', 'Master', 'cog']
+];
+const ROLE_TABS = {
+  master: ['dash', 'qty', 'ie', 'flysum', 'flyie', 'master'],
+  admin: ['dash'],
+  flyash: ['flysum', 'flyie']
+};
+const ROLE_LABEL = { master: 'Master Admin', admin: 'Admin', flyash: 'Flyash User' };
 
-const fromRow = (r) => ({
+const toQ = (q) => {
+  const o = {};
+  Object.keys(q || {}).forEach((k) => {
+    o[k] = r2(q[k]);
+  });
+  return o;
+};
+
+const fromEntry = (r) => ({ id: r.id, ym: r.ym, q: toQ(r.q), ts: Date.parse(r.created_at) || Date.now() });
+const fromIe = (r) => ({
   id: r.id,
   ym: r.ym,
-  oem: +r.oem,
-  avg: +r.avs,
-  oth: +r.oth,
-  inc: r.inc == null ? null : +r.inc,
-  exp: r.exp == null ? null : +r.exp,
+  type: r.type,
+  desc: r.descr,
+  product: r.product || '',
+  amount: +r.amount,
+  remarks: r.remarks || '',
   ts: Date.parse(r.created_at) || Date.now()
 });
+const fromLog = (r) => ({
+  id: r.id,
+  ts: Date.parse(r.ts) || Date.now(),
+  by: r.by_user,
+  action: r.action,
+  ym: r.ym,
+  q: toQ(r.q),
+  pv: r.pv ? { q: toQ(r.pv) } : null
+});
 
-function aggregate(entries) {
-  const map = {};
-  entries.forEach((e) => {
-    const m =
-      map[e.ym] ||
-      (map[e.ym] = { ym: e.ym, oem: 0, avg: 0, oth: 0, inc: null, exp: null, n: 0 });
-    m.oem = r2(m.oem + e.oem);
-    m.avg = r2(m.avg + e.avg);
-    m.oth = r2(m.oth + e.oth);
-    m.n++;
-    if (has(e.inc)) m.inc = r2((m.inc || 0) + e.inc);
-    if (has(e.exp)) m.exp = r2((m.exp || 0) + e.exp);
-  });
-  return Object.values(map).sort((a, b) => a.ym.localeCompare(b.ym));
-}
+const toIeRow = (r) => ({
+  ym: r.ym,
+  type: r.type,
+  descr: r.desc,
+  product: r.product || '',
+  amount: r.amount,
+  remarks: r.remarks || ''
+});
+
+const POLL_MS = 20000;
 
 export default function App() {
   const [user, setUser] = useState(null);
   const [ready, setReady] = useState(false);
   const [tab, setTab] = useState('dash');
-  const [entries, setLocal] = useState([]);
+  const [entries, setEntries] = useState([]);
+  const [ie, setIe] = useState([]);
+  const [opts, setOpts] = useState([]);
+  const [custs, setCusts] = useState([]);
+  const [log, setLog] = useState([]);
+  const [flyash, setFlyash] = useState([]);
+  const [flyashOpening, setFlyashOpening] = useState(null);
   const [msg, setMsg] = useState('');
 
-  const months = useMemo(() => aggregate(entries), [entries]);
+  const months = useMemo(() => aggregate(entries, ie), [entries, ie]);
+  const qtyMonths = useMemo(() => months.filter((m) => m.n > 0), [months]);
 
-  const load = async () => {
-    const r = await sb.from('entries').select('*').order('ym');
+
+  const clearData = () => {
+    setEntries([]);
+    setIe([]);
+    setOpts([]);
+    setCusts([]);
+    setLog([]);
+    setFlyash([]);
+    setFlyashOpening(null);
+  };
+
+  const signedOut = () => {
+    setUser(null);
+    clearData();
+  };
+
+  const load = useCallback(async () => {
+    const r = await call('GET', '/api/data');
+    if (r.status === 401) {
+      signedOut();
+      return;
+    }
     if (r.error) {
-      setMsg('Could not load data: ' + r.error.message);
+      setMsg('Could not load data: ' + r.error);
       return;
     }
-    setLocal(r.data.map(fromRow));
-  };
-
-  const loadUser = async (ses) => {
-    if (!ses) {
-      setUser(null);
-      setLocal([]);
-      setReady(true);
-      return;
-    }
-    const r = await sb.from('profiles').select('role').eq('id', ses.user.id).maybeSingle();
-    setUser({ name: ses.user.email, role: r.data && r.data.role === 'master' ? 'master' : 'admin' });
-    setReady(true);
-  };
-
-  useEffect(() => {
-    if (!sb) {
-      setReady(true);
-      return;
-    }
-    const { data } = sb.auth.onAuthStateChange((_ev, ses) => {
-      setTimeout(() => loadUser(ses), 0);
-    });
-    return () => data.subscription.unsubscribe();
+    const d = r.data;
+    setCusts(d.customers);
+    setEntries(d.entries.map(fromEntry));
+    setIe(d.ie.map(fromIe));
+    setOpts(d.options);
+    setLog(d.log.map(fromLog));
+    setFlyash((d.flyash || []).map(fromFly));
+    setFlyashOpening(d.flyashOpening || null);
   }, []);
 
   useEffect(() => {
+    call('GET', '/api/me').then((r) => {
+      if (r.data) setUser({ name: r.data.email, role: r.data.role });
+      setReady(true);
+    });
+  }, []);
+
+  // No realtime channel on D1: refresh on an interval and whenever the tab regains focus.
+  useEffect(() => {
     if (!user) return;
     load();
-    const ch = sb
-      .channel('entries-live')
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'entries' }, load)
-      .subscribe();
+    const tick = () => document.visibilityState === 'visible' && load();
+    const t = setInterval(tick, POLL_MS);
+    document.addEventListener('visibilitychange', tick);
     return () => {
-      sb.removeChannel(ch);
+      clearInterval(t);
+      document.removeEventListener('visibilitychange', tick);
     };
-  }, [user?.name]);
+  }, [user?.name, user?.role, load]);
 
-  const setEntries = async (next) => {
-    const nx = new Set(next.map((e) => e.id));
-    const cx = new Set(entries.map((e) => e.id));
-    const del = entries.filter((e) => !nx.has(e.id));
-    const add = next.filter((e) => !cx.has(e.id));
-
-    setLocal(next);
-    try {
-      if (del.length) {
-        const r = await sb.from('entries').delete().in('id', del.map((e) => e.id));
-        if (r.error) throw r.error;
+  // Every write goes through here: returns '' on success, otherwise a message for the form to show.
+  const run = async (req) => {
+    const r = await req;
+    if (r.error) {
+      if (r.status === 401) {
+        signedOut();
+        return 'Your session expired. Please sign in again.';
       }
-      if (add.length) {
-        const r = await sb.from('entries').insert(add.map(toRow));
-        if (r.error) throw r.error;
-      }
-      setMsg('');
-    } catch (e) {
-      setMsg('Could not save: ' + e.message);
+      return r.error;
     }
+    setMsg('');
     await load();
+    return '';
   };
 
-  const handleLogout = () => {
-    sb.auth.signOut();
+  const api = {
+    addEntry: (ym, q) => run(call('POST', '/api/entries', { ym, q: toQ(q) })),
+    updateEntry: (id, ym, q) => run(call('PUT', `/api/entries/${id}`, { ym, q: toQ(q) })),
+    deleteEntry: (id) => run(call('DELETE', `/api/entries/${id}`)),
+    clearLog: () => run(call('DELETE', '/api/log')),
+
+    addIe: (row) => run(call('POST', '/api/ie', toIeRow(row))),
+    updateIe: (id, row) => run(call('PUT', `/api/ie/${id}`, toIeRow(row))),
+    deleteIe: (id) => run(call('DELETE', `/api/ie/${id}`)),
+
+    addCust: (name, color) => run(call('POST', '/api/customers', { name, color })),
+    updateCust: (id, patch) => run(call('PUT', `/api/customers/${id}`, patch)),
+
+    addOpt: (kind, name) => run(call('POST', '/api/options', { kind, name })),
+    updateOpt: (id, patch) => run(call('PUT', `/api/options/${id}`, patch)),
+    deleteOpt: (id) => run(call('DELETE', `/api/options/${id}`)),
+
+    addFly: (row) => run(call('POST', '/api/flyash', toFly(row))),
+    updateFly: (id, row) => run(call('PUT', `/api/flyash/${id}`, toFly(row))),
+    setReceipts: (id, receipts) => run(call('PUT', `/api/flyash/${id}/receipts`, { receipts })),
+    deleteFly: (id) => run(call('DELETE', `/api/flyash/${id}`)),
+    setFlyashOpening: (amount, date) => run(call('PUT', '/api/settings/flyash-opening', { amount, date })),
+
+    listUsers: () => call('GET', '/api/users'),
+    setPassword: (id, password, current) =>
+      run(call('PUT', `/api/users/${id}/password`, { password, current }))
   };
 
-  if (!sb) {
-    return (
-      <div className="min-h-screen bg-slate-900 flex items-center justify-center p-4">
-        <div className="bg-white border-4 border-blue-900 p-6 max-w-lg">
-          <h1 className="text-xl font-black mb-2">Setup needed</h1>
-          <p className="text-sm">
-            VITE_SUPABASE_URL and VITE_SUPABASE_ANON_KEY were not set when this app was built.
-          </p>
-        </div>
-      </div>
-    );
-  }
+  const logout = async () => {
+    await call('POST', '/api/logout');
+    signedOut();
+  };
 
   if (!ready) {
     return (
-      <div className="min-h-screen flex items-center justify-center font-bold text-slate-500 bg-slate-50">
+      <div className="min-h-screen flex items-center justify-center font-bold text-slate-500 bg-[#f4f5f7]">
         Loading…
       </div>
     );
   }
 
   if (!user) {
-    return <Login />;
+    return <Login onLogin={(u) => { setUser(u); setTab('dash'); }} />;
   }
 
-  const isMaster = user.role === 'master';
-  const tabs = [
-    ['dash', '📊 Dashboard'],
-    ...(isMaster ? [['qty', '📝 GGBS Summary']] : [])
-  ];
+  const allowed = ROLE_TABS[user.role] || [];
+  const tabs = ALL_TABS.filter((x) => allowed.includes(x[0])).map(([k, l, i]) => [k, l, IC[i]]);
+  const cur = allowed.includes(tab) ? tab : allowed[0];
 
   return (
-    <div className="min-h-screen bg-slate-100 pb-12">
-      <header
-        className="bg-slate-900 text-white border-b-4 border-blue-700 sticky top-0 z-40"
-        style={{ top: 'env(safe-area-inset-top, 0px)' }}
-      >
-        <div className="max-w-6xl mx-auto px-4 py-3 flex flex-wrap items-center gap-3">
-          <div className="font-black text-lg mr-auto tracking-wide">
-            GGBS Statistics
-          </div>
-          <nav className="flex gap-2">
-            {tabs.map((t) => (
-              <button
-                key={t[0]}
-                type="button"
-                onClick={() => setTab(t[0])}
-                className={`px-4 py-2 font-bold text-sm cursor-pointer transition-colors ${
-                  tab === t[0]
-                    ? 'bg-white text-slate-900'
-                    : 'bg-blue-900 text-white hover:bg-blue-800'
-                }`}
-              >
-                {t[1]}
-              </button>
-            ))}
-          </nav>
-          <span className="text-xs text-blue-200 font-semibold hidden sm:inline">
-            {user.name} · {user.role === 'master' ? 'Master Admin' : 'Admin'}
-          </span>
-          <button
-            type="button"
-            onClick={handleLogout}
-            className="px-4 py-2 bg-red-600 hover:bg-red-700 text-white font-bold text-sm cursor-pointer shadow-[2px_2px_0_0_#991B1B]"
-          >
-            Logout
-          </button>
+    <div className="min-h-screen lg:flex bg-[#f4f5f7]">
+      <aside className="lg:w-64 lg:fixed lg:inset-y-0 bg-[#151d2b] text-white shrink-0">
+        <div className="px-5 py-5">
+          <Brand />
         </div>
-      </header>
+        <nav className="px-3 pb-3 flex lg:flex-col gap-2 overflow-x-auto">
+          {tabs.map((t) => (
+            <button
+              key={t[0]}
+              type="button"
+              onClick={() => setTab(t[0])}
+              className={`flex items-center gap-3 px-4 py-3 rounded-lg font-semibold text-left whitespace-nowrap cursor-pointer ${
+                cur === t[0] ? 'bg-[#222c3d] text-white' : 'text-slate-300 hover:bg-[#1c2636]'
+              }`}
+            >
+              {t[2]}
+              {t[1]}
+            </button>
+          ))}
+        </nav>
+      </aside>
 
-      <main className="max-w-6xl mx-auto p-4 sm:p-6">
-        {msg && (
-          <div className="mb-4 border-2 border-red-600 bg-red-50 text-red-700 font-bold p-3 flex justify-between items-center shadow-[4px_4px_0_0_#DC2626]">
-            <span>⚠ {msg}</span>
+      <div className="flex-1 lg:ml-64 min-w-0">
+        <header
+          className="bg-white border-b border-slate-200 h-16 px-4 sm:px-8 flex items-center justify-between sticky top-0 z-40"
+          style={{ top: 'env(safe-area-inset-top, 0px)' }}
+        >
+          <div className="font-semibold">{TITLES[cur] || ''}</div>
+          <div className="flex items-center gap-3">
+            <div className="w-10 h-10 rounded-full bg-[#151d2b] text-white flex items-center justify-center font-bold text-sm">
+              {user.name.slice(0, 2).toUpperCase()}
+            </div>
+            <div className="hidden sm:block leading-tight">
+              <div className="font-bold text-sm">{user.name}</div>
+              <div className="text-xs text-slate-500">{ROLE_LABEL[user.role] || user.role}</div>
+            </div>
             <button
               type="button"
-              onClick={() => setMsg('')}
-              className="text-lg font-bold px-2 hover:bg-red-100 cursor-pointer"
+              onClick={logout}
+              className="ml-2 px-3 py-2 border border-slate-300 rounded-lg font-semibold text-sm flex items-center gap-2 hover:bg-slate-50 cursor-pointer"
             >
-              ✕
+              {IC.out}
+              Sign out
             </button>
           </div>
-        )}
+        </header>
 
-        {tab === 'qty' && isMaster ? (
-          <QtyTab entries={entries} setEntries={setEntries} months={months} />
-        ) : (
-          <Dashboard months={months} />
-        )}
-      </main>
+        <main className="p-4 sm:p-8 max-w-6xl">
+          {msg && (
+            <div className="mb-4 border border-red-300 rounded-lg bg-red-50 text-red-700 font-semibold p-3 flex justify-between">
+              <span>⚠ {msg}</span>
+              <button type="button" onClick={() => setMsg('')} className="cursor-pointer">
+                ✕
+              </button>
+            </div>
+          )}
+
+          {cur === 'qty' ? (
+            <QtyTab
+              entries={entries}
+              months={qtyMonths}
+              allMonths={months}
+              log={log}
+              custs={custs}
+              api={api}
+            />
+          ) : cur === 'ie' ? (
+            <IETab ie={ie} opts={opts} api={api} />
+          ) : cur === 'flysum' ? (
+            <FlyashSummary records={flyash} openBalance={flyashOpening} />
+          ) : cur === 'flyie' ? (
+            <FlyashIETab records={flyash} opts={opts} api={api} />
+          ) : cur === 'master' ? (
+            <MasterTab opts={opts} custs={custs} api={api} me={user.name} flyashOpening={flyashOpening} />
+          ) : cur === 'dash' ? (
+            <Dashboard months={months} custs={custs} />
+          ) : (
+            <p className="font-semibold text-slate-600">This account has no pages yet. Ask a Master Admin for access.</p>
+          )}
+        </main>
+      </div>
     </div>
   );
 }
